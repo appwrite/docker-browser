@@ -21,7 +21,7 @@
 	"keywords": [],
 	"author": "",
 	"license": "ISC",
-	"packageManager": "bun@1.4.4",
+	"packageManager": "bun@1.4.5",
 	"dependencies": {
 		"lighthouse": "^12.2.1",
 		"playwright-core": "^1.52.0",
