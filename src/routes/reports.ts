@@ -15,6 +15,8 @@ import {
 } from "../utils/memory.js";
 import { assertAllowedUrl } from "../utils/ssrf.js";
 
+const AUDIT_TIMEOUT_MS = 120_000;
+
 export async function handleReportsRequest(req: Request): Promise<Response> {
 	let context: BrowserContext | undefined;
 	let guard: EgressGuard | undefined;
@@ -90,7 +92,22 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 			seo: 0,
 		};
 
-		const results = await playAudit({
+		// Lighthouse never settles when Chromium closes under it, and can stall on
+		// a page that never goes idle, so the audit gets a deadline of its own.
+		const closed = new Promise<never>((_, reject) => {
+			context?.once("close", () =>
+				reject(new Error("Chromium closed during the report.")),
+			);
+		});
+		let timer: ReturnType<typeof setTimeout> | undefined;
+		const stalled = new Promise<never>((_, reject) => {
+			timer = setTimeout(
+				() => reject(new Error("Report timed out.")),
+				AUDIT_TIMEOUT_MS,
+			);
+		});
+
+		const audit = playAudit({
 			reports: {
 				formats: {
 					html: body.html,
@@ -103,6 +120,13 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 			port: 9222,
 			thresholds,
 		});
+
+		// Whichever loses the race settles later with nobody awaiting it.
+		for (const pending of [audit, closed]) pending.catch(() => {});
+
+		const results = await Promise.race([audit, closed, stalled]).finally(() =>
+			clearTimeout(timer),
+		);
 
 		// Lighthouse reloads the page itself, so check what that navigation did.
 		navigations.assertAllowed();
