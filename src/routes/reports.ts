@@ -126,7 +126,7 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 		if (code !== 0) {
 			if (closed) throw new Error("Chromium closed during the report.");
 			if (child.signalCode) throw new Error("Report timed out.");
-			throw new Error(lastLine(stderr) || "Report failed.");
+			throw new Error(stderr.trim().split("\n").pop() || "Report failed.");
 		}
 
 		// Lighthouse reloads the page itself, so check what that navigation did.
@@ -154,8 +154,4 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 		await context?.close().catch(() => {});
 		guard?.close();
 	}
-}
-
-function lastLine(text: string): string {
-	return text.trim().split("\n").pop() ?? "";
 }
