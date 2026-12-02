@@ -94,7 +94,8 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 		};
 
 		// Chromium closing under Lighthouse or a page that never goes idle can
-		// leave the audit hanging, so it gets a deadline and dies with the tab.
+		// leave the audit hanging, so it gets a deadline and dies with the tab or
+		// the request.
 		const child = Bun.spawn(["bun", AUDIT_SCRIPT], {
 			stdin: new TextEncoder().encode(
 				JSON.stringify({
@@ -107,6 +108,7 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 			stdout: "pipe",
 			stderr: "pipe",
 			timeout: AUDIT_TIMEOUT_MS,
+			signal: req.signal,
 		});
 		audit = child;
 		let closed = false;
