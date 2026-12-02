@@ -1,6 +1,5 @@
 import type { BrowserContext, BrowserContextOptions } from "playwright-core";
-import { playAudit } from "playwright-lighthouse";
-import { defaultContext, getBrowser, lighthouseConfigs } from "../config";
+import { defaultContext, getBrowser } from "../config";
 import { lighthouseSchema } from "../schemas";
 import {
 	BlockedNavigationError,
@@ -16,11 +15,13 @@ import {
 import { assertAllowedUrl } from "../utils/ssrf.js";
 
 const AUDIT_TIMEOUT_MS = 120_000;
+const AUDIT_SCRIPT = new URL("../audit.ts", import.meta.url).pathname;
 
 export async function handleReportsRequest(req: Request): Promise<Response> {
 	let context: BrowserContext | undefined;
 	let guard: EgressGuard | undefined;
 	let capture: Capture | undefined;
+	let audit: Bun.Subprocess | undefined;
 
 	try {
 		const json = await req.json();
@@ -92,48 +93,45 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 			seo: 0,
 		};
 
-		// Lighthouse never settles when Chromium closes under it, and can stall on
-		// a page that never goes idle, so the audit gets a deadline of its own.
-		const closed = new Promise<never>((_, reject) => {
-			context?.once("close", () =>
-				reject(new Error("Chromium closed during the report.")),
-			);
+		// Chromium closing under Lighthouse or a page that never goes idle can
+		// leave the audit hanging, so it gets a deadline and dies with the tab.
+		const child = Bun.spawn(["bun", AUDIT_SCRIPT], {
+			stdin: new TextEncoder().encode(
+				JSON.stringify({
+					url: page.url(),
+					viewport: body.viewport,
+					thresholds,
+					formats: { html: body.html, json: body.json, csv: body.csv },
+				}),
+			),
+			stdout: "pipe",
+			stderr: "pipe",
+			timeout: AUDIT_TIMEOUT_MS,
 		});
-		let timer: ReturnType<typeof setTimeout> | undefined;
-		const stalled = new Promise<never>((_, reject) => {
-			timer = setTimeout(
-				() => reject(new Error("Report timed out.")),
-				AUDIT_TIMEOUT_MS,
-			);
-		});
+		audit = child;
+		let closed = false;
+		const kill = () => {
+			closed = true;
+			child.kill();
+		};
+		context.once("close", kill);
 
-		const audit = playAudit({
-			reports: {
-				formats: {
-					html: body.html,
-					json: body.json,
-					csv: body.csv,
-				},
-			},
-			config: lighthouseConfigs[body.viewport],
-			page: page,
-			port: 9222,
-			thresholds,
-		});
+		const [report, stderr, code] = await Promise.all([
+			new Response(child.stdout).text(),
+			new Response(child.stderr).text(),
+			child.exited,
+		]);
+		context.off("close", kill);
 
-		// Whichever loses the race settles later with nobody awaiting it.
-		for (const pending of [audit, closed]) pending.catch(() => {});
-
-		const results = await Promise.race([audit, closed, stalled]).finally(() =>
-			clearTimeout(timer),
-		);
+		if (code !== 0) {
+			if (closed) throw new Error("Chromium closed during the report.");
+			if (child.signalCode) throw new Error("Report timed out.");
+			throw new Error(lastLine(stderr) || "Report failed.");
+		}
 
 		// Lighthouse reloads the page itself, so check what that navigation did.
 		navigations.assertAllowed();
 
-		const report = Array.isArray(results.report)
-			? results.report.join("")
-			: results.report;
 		return new Response(report, {
 			headers: { "Content-Type": "application/json" },
 		});
@@ -151,8 +149,13 @@ export async function handleReportsRequest(req: Request): Promise<Response> {
 			headers: { "Content-Type": "application/json" },
 		});
 	} finally {
+		audit?.kill();
 		capture?.release();
 		await context?.close().catch(() => {});
 		guard?.close();
 	}
+}
+
+function lastLine(text: string): string {
+	return text.trim().split("\n").pop() ?? "";
 }
