@@ -16,6 +16,16 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v4
 
+      - name: Setup Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Run unit tests
+        run: cargo test --lib --locked
+
+      # Drives the runner's Google Chrome through the Rust egress guard + CDP client.
+      - name: Run integration tests
+        run: cargo test --test egress_integration --locked
+
       - name: Setup Bun
         uses: oven-sh/setup-bun@v1
         with:
@@ -23,13 +33,6 @@ jobs:
 
       - name: Install dependencies
         run: bun install --frozen-lockfile
-
-      - name: Run unit tests
-        run: bun test:unit
-
-      # Drives the runner's Google Chrome through the egress guard.
-      - name: Run integration tests
-        run: bun test:integration
 
       - name: Start container
         run: docker compose up -d

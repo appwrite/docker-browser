@@ -6,12 +6,12 @@
     "moduleResolution": "bundler",
     "types": ["bun-types"],
     "outDir": "./dist",
-    "rootDir": "./src",
+    "rootDir": "./audit",
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src/**/*"],
+  "include": ["audit/**/*"],
   "exclude": ["node_modules", "dist"]
 }

@@ -20,6 +20,7 @@ lighthouse/
 
 # Build output
 dist/
+target/
 
 # Logs
 *.log

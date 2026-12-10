@@ -1,5 +1,37 @@
-export function generateTestHTML(timestamp: string): string {
-	return `
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// Formats a `SystemTime` as ISO-8601 UTC (`YYYY-MM-DDTHH:MM:SS.sssZ`) without external crates.
+pub fn format_iso8601_utc(now: SystemTime) -> String {
+    let dur = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+    let secs = dur.as_secs();
+    let millis = dur.subsec_millis();
+
+    let days = (secs / 86_400) as i64;
+    let rem = secs % 86_400;
+    let hour = rem / 3_600;
+    let minute = (rem % 3_600) / 60;
+    let second = rem % 60;
+
+    // Howard Hinnant's civil_from_days algorithm.
+    let z = days + 719_468;
+    let era = if z >= 0 { z } else { z - 146_096 } / 146_097;
+    let doe = (z - era * 146_097) as u64;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let y = (yoe as i64) + era * 400;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = y + i64::from(month <= 2);
+
+    format!("{year:04}-{month:02}-{day:02}T{hour:02}:{minute:02}:{second:02}.{millis:03}Z")
+}
+
+pub fn generate_test_html(timestamp: &str) -> String {
+    TEST_HTML_TEMPLATE.replace("{{TIMESTAMP}}", timestamp)
+}
+
+const TEST_HTML_TEMPLATE: &str = r#"
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -96,7 +128,7 @@ export function generateTestHTML(timestamp: string): string {
     <button class="refresh-btn" onclick="updateValues()">🔄 Refresh Values</button>
     <div class="container">
         <h1>🌐 Browser Configuration Test</h1>
-        <div class="timestamp">Generated: ${timestamp}</div>
+        <div class="timestamp">Generated: {{TIMESTAMP}}</div>
 
         <div class="grid">
             <div class="config-section">
@@ -322,5 +354,37 @@ export function generateTestHTML(timestamp: string): string {
         updateValues();
     </script>
 </body>
-</html>`;
+</html>"#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[test]
+    fn generates_valid_test_html() {
+        let ts = "2024-01-01T12:34:56.789Z";
+        let html = generate_test_html(ts);
+        assert!(html.contains("<!DOCTYPE html>"));
+        assert!(html.contains(r#"<html lang="en">"#));
+        assert!(html.contains("</html>"));
+        assert!(html.contains(ts));
+        assert!(html.contains("Browser Configuration Test"));
+        assert!(html.contains("Viewport Width"));
+        assert!(html.contains("Viewport Height"));
+        assert!(html.contains("Device Pixel Ratio"));
+        assert!(html.contains("Language"));
+        assert!(html.contains("Timezone"));
+        assert!(html.contains("function updateValues()"));
+        assert!(html.contains("refresh-btn"));
+        assert!(html.contains("🔄 Refresh Values"));
+    }
+
+    #[test]
+    fn formats_iso8601_utc_epoch_and_known_date() {
+        assert_eq!(format_iso8601_utc(UNIX_EPOCH), "1970-01-01T00:00:00.000Z");
+        // 2024-02-29T12:34:56.789Z (leap year) = 1709210096.789
+        let t = UNIX_EPOCH + Duration::from_millis(1_709_210_096_789);
+        assert_eq!(format_iso8601_utc(t), "2024-02-29T12:34:56.789Z");
+    }
 }

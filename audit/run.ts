@@ -2,7 +2,7 @@
 // module-level state, so auditing in the server process grows it with every
 // report; a process per report hands all of that back when it exits.
 import { playAudit } from "playwright-lighthouse";
-import { lighthouseConfigs } from "./config/lighthouse";
+import { lighthouseConfigs } from "./lighthouse";
 
 const input = await Bun.stdin.json();
 
@@ -10,7 +10,7 @@ const results = await playAudit({
 	reports: { formats: input.formats },
 	config: lighthouseConfigs[input.viewport as keyof typeof lighthouseConfigs],
 	url: input.url,
-	port: 9222,
+	port: input.port ?? 9222,
 	thresholds: input.thresholds,
 	disableLogs: true,
 });
