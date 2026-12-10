@@ -172,8 +172,8 @@ curl -X POST http://localhost:3000/v1/screenshots \
 | `viewport` | object | `{width: 1280, height: 720}` | Viewport dimensions |
 | `viewport.width` | number | 1280 | Viewport width (1-3840) |
 | `viewport.height` | number | 720 | Viewport height (1-2160) |
-| `format` | string | "png" | Image format: "png", "jpeg", "webp" |
-| `quality` | number | 90 | Image quality 0-100 (for jpeg/webp) |
+| `format` | string | "png" | Image format: "png", "jpeg" |
+| `quality` | number | 90 | Image quality 0-100 (for jpeg) |
 | `fullPage` | boolean | false | Capture full page scroll |
 | `clip` | object | - | Crop area: `{x, y, width, height}` |
 | `theme` | string | "light" | Browser theme: "light", "dark" |
