@@ -77,7 +77,12 @@ impl CdpClient {
                     _ = wait_closed(&mut writer_closed) => break,
                     maybe_msg = rx.recv() => {
                         let Some(msg) = maybe_msg else { break };
-                        if write.send(Message::Text(msg.into())).await.is_err() {
+                        let send_ok = tokio::select! {
+                            biased;
+                            _ = wait_closed(&mut writer_closed) => false,
+                            res = write.send(Message::Text(msg.into())) => res.is_ok(),
+                        };
+                        if !send_ok {
                             break;
                         }
                     }
