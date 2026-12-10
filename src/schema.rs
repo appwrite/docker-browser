@@ -57,6 +57,9 @@ impl Theme {
     }
 }
 
+/// Supported screenshot output formats.
+/// `webp` is intentionally excluded: Playwright rejected it with HTTP 400 and
+/// `tests/e2e/endpoints.test.ts` explicitly asserts `format: "webp"` returns 400.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ImageFormat {

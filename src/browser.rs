@@ -2,7 +2,7 @@ use crate::cdp::CdpClient;
 use crate::egress::EGRESS_BROWSER_ARGS;
 use std::path::PathBuf;
 use std::process::Stdio;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -73,13 +73,17 @@ enum LifecycleState {
     Dead,
 }
 
+struct ManagerState {
+    lifecycle: LifecycleState,
+    active_captures: usize,
+    idle_generation: u64,
+}
+
 pub struct BrowserManager {
     config: BrowserConfig,
-    state: Mutex<LifecycleState>,
+    state: Mutex<ManagerState>,
     launch_lock: AsyncMutex<()>,
     next_instance_id: AtomicU64,
-    active_captures: AtomicUsize,
-    idle_generation: AtomicU64,
 }
 
 /// RAII handle keeping Chromium awake while a capture is active and arming the
@@ -90,16 +94,27 @@ pub struct CaptureActivityGuard {
 
 impl Drop for CaptureActivityGuard {
     fn drop(&mut self) {
-        let remaining = self.manager.active_captures.fetch_sub(1, Ordering::SeqCst) - 1;
-        if remaining == 0 && self.manager.config.idle_timeout_ms > 0 {
-            let generation = self.manager.idle_generation.fetch_add(1, Ordering::SeqCst) + 1;
+        let schedule = {
+            let mut st = self.manager.state.lock().unwrap();
+            st.active_captures = st.active_captures.saturating_sub(1);
+            if st.active_captures == 0 && self.manager.config.idle_timeout_ms > 0 {
+                st.idle_generation += 1;
+                Some(st.idle_generation)
+            } else {
+                None
+            }
+        };
+
+        if let Some(generation) = schedule {
             let mgr = Arc::clone(&self.manager);
             let timeout = Duration::from_millis(self.manager.config.idle_timeout_ms);
             tokio::spawn(async move {
                 tokio::time::sleep(timeout).await;
-                if mgr.active_captures.load(Ordering::SeqCst) == 0
-                    && mgr.idle_generation.load(Ordering::SeqCst) == generation
-                {
+                let still_idle = {
+                    let st = mgr.state.lock().unwrap();
+                    st.active_captures == 0 && st.idle_generation == generation
+                };
+                if still_idle {
                     mgr.sleep_if_idle(&format!("idle for {}ms", timeout.as_millis()))
                         .await;
                 }
@@ -113,11 +128,13 @@ impl BrowserManager {
         let initial_sleeping = config.start_sleeping;
         let manager = Arc::new(Self {
             config,
-            state: Mutex::new(LifecycleState::Sleeping),
+            state: Mutex::new(ManagerState {
+                lifecycle: LifecycleState::Sleeping,
+                active_captures: 0,
+                idle_generation: 0,
+            }),
             launch_lock: AsyncMutex::new(()),
             next_instance_id: AtomicU64::new(1),
-            active_captures: AtomicUsize::new(0),
-            idle_generation: AtomicU64::new(0),
         });
 
         if !initial_sleeping {
@@ -137,7 +154,7 @@ impl BrowserManager {
     /// False only when Chromium died unexpectedly while awake.
     pub fn is_healthy(&self) -> bool {
         let guard = self.state.lock().unwrap();
-        match &*guard {
+        match &guard.lifecycle {
             LifecycleState::Sleeping => true,
             LifecycleState::Running(inst) => inst.cdp.is_connected(),
             LifecycleState::Dead => false,
@@ -145,8 +162,9 @@ impl BrowserManager {
     }
 
     pub fn begin_capture(self: &Arc<Self>) -> CaptureActivityGuard {
-        self.active_captures.fetch_add(1, Ordering::SeqCst);
-        self.idle_generation.fetch_add(1, Ordering::SeqCst);
+        let mut st = self.state.lock().unwrap();
+        st.active_captures += 1;
+        st.idle_generation += 1;
         CaptureActivityGuard {
             manager: Arc::clone(self),
         }
@@ -157,7 +175,7 @@ impl BrowserManager {
         // Fast path: already running and connected.
         {
             let guard = self.state.lock().unwrap();
-            if let LifecycleState::Running(inst) = &*guard
+            if let LifecycleState::Running(inst) = &guard.lifecycle
                 && inst.cdp.is_connected()
             {
                 return Ok(Arc::clone(inst));
@@ -168,7 +186,7 @@ impl BrowserManager {
 
         let (prev_instance, was_sleeping) = {
             let guard = self.state.lock().unwrap();
-            match &*guard {
+            match &guard.lifecycle {
                 LifecycleState::Running(inst) if inst.cdp.is_connected() => {
                     return Ok(Arc::clone(inst));
                 }
@@ -192,18 +210,20 @@ impl BrowserManager {
     }
 
     /// Sleeps Chromium only if no captures are currently active.
+    /// Checking `active_captures == 0` and transitioning `Running -> Sleeping` happen
+    /// atomically under `state` so a concurrent capture cannot obtain an instance being shut down.
     pub async fn sleep_if_idle(self: &Arc<Self>, reason: &str) {
         let _lock = self.launch_lock.lock().await;
-        if self.active_captures.load(Ordering::SeqCst) > 0 {
-            return;
-        }
 
         let running = {
             let mut guard = self.state.lock().unwrap();
-            match &*guard {
+            if guard.active_captures > 0 {
+                return;
+            }
+            match &guard.lifecycle {
                 LifecycleState::Running(inst) => {
                     let inst = Arc::clone(inst);
-                    *guard = LifecycleState::Sleeping;
+                    guard.lifecycle = LifecycleState::Sleeping;
                     Some(inst)
                 }
                 _ => None,
@@ -222,11 +242,11 @@ impl BrowserManager {
         let _lock = self.launch_lock.lock().await;
         let running = {
             let mut guard = self.state.lock().unwrap();
-            let prev = match &*guard {
+            let prev = match &guard.lifecycle {
                 LifecycleState::Running(inst) => Some(Arc::clone(inst)),
                 _ => None,
             };
-            *guard = LifecycleState::Dead;
+            guard.lifecycle = LifecycleState::Dead;
             prev
         };
 
@@ -244,11 +264,11 @@ impl BrowserManager {
         let _lock = self.launch_lock.lock().await;
         let running = {
             let mut guard = self.state.lock().unwrap();
-            let prev = match &*guard {
+            let prev = match &guard.lifecycle {
                 LifecycleState::Running(inst) => Some(Arc::clone(inst)),
                 _ => None,
             };
-            *guard = LifecycleState::Sleeping;
+            guard.lifecycle = LifecycleState::Sleeping;
             prev
         };
         if let Some(inst) = running {
@@ -333,7 +353,7 @@ impl BrowserManager {
 
         {
             let mut guard = self.state.lock().unwrap();
-            *guard = LifecycleState::Running(Arc::clone(&instance));
+            guard.lifecycle = LifecycleState::Running(Arc::clone(&instance));
         }
 
         // Watch for unexpected disconnects (e.g. OOM kill -9) so `/v1/health` flips to 503 immediately.
@@ -347,10 +367,10 @@ impl BrowserManager {
                 }
             }
             let mut guard = mgr.state.lock().unwrap();
-            if let LifecycleState::Running(current) = &*guard
+            if let LifecycleState::Running(current) = &guard.lifecycle
                 && current.id == watched_id
             {
-                *guard = LifecycleState::Dead;
+                guard.lifecycle = LifecycleState::Dead;
             }
         });
 
