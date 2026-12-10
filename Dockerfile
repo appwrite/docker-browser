@@ -50,6 +50,7 @@ RUN groupadd -r chrome && useradd -r -g chrome chrome
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
     PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/headless-shell/headless-shell \
     AUDIT_SCRIPT=/app/audit/run.ts \
+    MALLOC_ARENA_MAX=2 \
     NODE_ENV=production
 
 WORKDIR /app
