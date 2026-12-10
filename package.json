@@ -1,22 +1,14 @@
 {
 	"name": "appwrite-browser",
-	"version": "0.1.0",
+	"version": "0.4.0",
 	"description": "",
-	"main": "src/server.ts",
 	"type": "module",
 	"scripts": {
-		"start": "bun run src/server.ts",
-		"dev": "bun --watch src/server.ts",
-		"build": "tsc",
-		"type-check": "tsc --noEmit",
-		"format": "biome check --write ./src ./tests",
-		"lint": "biome check ./src ./tests",
-		"check": "eslint ./src ./tests",
-		"test": "bun test",
+		"format": "biome check --write ./audit ./tests",
+		"lint": "biome check ./audit ./tests",
+		"check": "eslint ./audit ./tests",
 		"test:e2e": "bun test tests/e2e",
-		"test:integration": "bun test tests/integration",
-		"test:recovery": "bun test tests/recovery",
-		"test:unit": "bun test tests/unit"
+		"test:recovery": "bun test tests/recovery"
 	},
 	"keywords": [],
 	"author": "",
@@ -25,8 +17,7 @@
 	"dependencies": {
 		"lighthouse": "^12.2.1",
 		"playwright-core": "^1.52.0",
-		"playwright-lighthouse": "^4.0.0",
-		"zod": "^4.0.0"
+		"playwright-lighthouse": "^4.0.0"
 	},
 	"devDependencies": {
 		"@biomejs/biome": "^1.9.4",

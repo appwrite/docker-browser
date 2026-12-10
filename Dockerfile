@@ -1,16 +1,26 @@
-# debian so we can re-use!
-FROM oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa AS base
+# Stage 1: Build the tiny Rust CDP server binary (Debian Trixie glibc to match headless-shell)
+FROM rust:1.97-slim-trixie AS rust-builder
+
+WORKDIR /build
+
+COPY Cargo.toml Cargo.lock ./
+COPY src/ ./src/
+
+RUN cargo build --release --locked
+
+# Stage 2: Install minimal Lighthouse runner dependencies for on-demand POST /v1/reports
+FROM oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa AS bun-base
 
 WORKDIR /app
 
 COPY package.json bun.lock ./
-COPY src/utils/clean-modules.ts ./src/utils/clean-modules.ts
+COPY audit/clean-modules.ts ./audit/clean-modules.ts
 
 RUN bun install --frozen-lockfile --production && \
-    bun run ./src/utils/clean-modules.ts && \
+    bun run ./audit/clean-modules.ts && \
     rm -rf ~/.bun/install/cache /tmp/*
 
-# well-known OSS docker image
+# Stage 3: Minimal runtime image based on chromedp/headless-shell
 FROM chromedp/headless-shell:157.0.8103.27@sha256:7bee201478b2f6266aae01243740ee85c16281e32f42d3aed9fdf04f4eace7a1 AS final
 
 # install Debian security updates, fonts, and the patched Brotli decoder
@@ -28,21 +38,25 @@ RUN apt-get update && \
     apt-get clean && \
     rm -rf /var/lib/apt/lists/* /tmp/* /var/tmp/* /var/cache/apt/archives/*
 
-# copy bun from debian base above!
-COPY --from=base /usr/local/bin/bun /usr/local/bin/bun
+# Copy Rust server binary
+COPY --from=rust-builder /build/target/release/appwrite-browser /usr/local/bin/appwrite-browser
+
+# Copy bun + Lighthouse runner for ephemeral POST /v1/reports subprocesses
+COPY --from=bun-base /usr/local/bin/bun /usr/local/bin/bun
 
 # Add chrome user
 RUN groupadd -r chrome && useradd -r -g chrome chrome
 
 ENV PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 \
     PLAYWRIGHT_CHROMIUM_EXECUTABLE_PATH=/headless-shell/headless-shell \
+    AUDIT_SCRIPT=/app/audit/run.ts \
     NODE_ENV=production
 
 WORKDIR /app
 
-COPY --chown=chrome:chrome src/ ./src/
+COPY --chown=chrome:chrome audit/ ./audit/
 COPY --chown=chrome:chrome package.json ./
-COPY --chown=chrome:chrome --from=base /app/node_modules ./node_modules
+COPY --chown=chrome:chrome --from=bun-base /app/node_modules ./node_modules
 
 # for e2e tests and `reports` endpoint!
 RUN install -d -o chrome -g chrome lighthouse
@@ -50,4 +64,4 @@ RUN install -d -o chrome -g chrome lighthouse
 USER chrome
 
 ENTRYPOINT ["tini", "--"]
-CMD ["bun", "run", "src/server.ts"]
+CMD ["/usr/local/bin/appwrite-browser"]

@@ -155,6 +155,31 @@ describe("E2E Tests - /v1/screenshots", () => {
 		expect(clippedBuffer.byteLength).toBeLessThan(fullBuffer.byteLength);
 	}, 15000);
 
+	test("should capture light and dark themes in a single request", async () => {
+		const response = await fetch(`${BASE_URL}/v1/screenshots`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({
+				url: "https://example.com",
+				themes: ["light", "dark"],
+			}),
+		});
+
+		expect(response.status).toBe(200);
+		expect(response.headers.get("Content-Type")).toBe("application/json");
+
+		const data = (await response.json()) as {
+			format: string;
+			screenshots: { light: string; dark: string };
+		};
+		expect(data.format).toBe("png");
+		const light = Buffer.from(data.screenshots.light, "base64");
+		const dark = Buffer.from(data.screenshots.dark, "base64");
+		// PNG magic bytes: 89 50 4E 47
+		expect(light.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+		expect(dark.subarray(0, 4)).toEqual(Buffer.from([0x89, 0x50, 0x4e, 0x47]));
+	}, 20000);
+
 	test("should return 400 for malformed JSON", async () => {
 		const response = await fetch(`${BASE_URL}/v1/screenshots`, {
 			method: "POST",

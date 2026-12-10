@@ -18,6 +18,14 @@ const container = resolveContainer();
 
 describe.skipIf(container === "")("E2E Tests - browser recovery", () => {
 	test("should report 503 while Chromium is gone and recover on the next capture", async () => {
+		// Ensure Chromium is awake before killing it (starts sleeping when idle).
+		const warmup = await fetch(`${BASE_URL}/v1/screenshots`, {
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ url: "https://example.com" }),
+		});
+		expect(warmup.status).toBe(200);
+
 		// SIGKILL is what the OOM killer sends in production, where Chromium
 		// dies while the server keeps running.
 		Bun.spawnSync([
