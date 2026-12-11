@@ -21,7 +21,7 @@ RUN bun install --frozen-lockfile --production && \
     rm -rf ~/.bun/install/cache /tmp/*
 
 # Stage 3: Minimal runtime image based on chromedp/headless-shell
-FROM chromedp/headless-shell:157.0.8103.27@sha256:7bee201478b2f6266aae01243740ee85c16281e32f42d3aed9fdf04f4eace7a1 AS final
+FROM chromedp/headless-shell:160.0.8171.0@sha256:e2d2e25553d187f044dae3828e0b85c6049599b8bbb432b7516540454514865c AS final
 
 # install Debian security updates, fonts, and the patched Brotli decoder
 RUN apt-get update && \
