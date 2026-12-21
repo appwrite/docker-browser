@@ -1,5 +1,5 @@
 # Stage 1: Build the tiny Rust CDP server binary (Debian Trixie glibc to match headless-shell)
-FROM rust:1.97-slim-trixie AS rust-builder
+FROM rust:1.97-slim-trixie@sha256:8e8cf8f7fd54a2d23d5a743b3a03f56e26b6c774276c33fa0595111704ebb15c AS rust-builder
 
 WORKDIR /build
 
