@@ -9,7 +9,7 @@ COPY src/ ./src/
 RUN cargo build --release --locked
 
 # Stage 2: Install minimal Lighthouse runner dependencies for on-demand POST /v1/reports
-FROM oven/bun:1.4.5-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa AS bun-base
+FROM oven/bun:1.5.0-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709 AS bun-base
 
 WORKDIR /app
 
@@ -21,7 +21,7 @@ RUN bun install --frozen-lockfile --production && \
     rm -rf ~/.bun/install/cache /tmp/*
 
 # Stage 3: Minimal runtime image based on chromedp/headless-shell
-FROM chromedp/headless-shell:160.0.8195.7@sha256:25af4b7b775bcdacd7b4b7e9e7474fe323910a42d4fa81b1bc0ddff8f245f2cc AS final
+FROM chromedp/headless-shell:160.0.8195.19@sha256:d37e2e4618c3c2616e71c17a22df2689c5c22ce526972fb759b60d009251832b AS final
 
 # install Debian security updates, fonts, and the patched Brotli decoder
 RUN apt-get update && \
