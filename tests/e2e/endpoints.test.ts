@@ -101,7 +101,8 @@ describe("E2E Tests - /v1/screenshots", () => {
 	}, 15000);
 
 	test("should capture full page screenshot", async () => {
-		// A PNG's height is stored big-endian at bytes 20-23 of its IHDR chunk.
+		// A PNG's width and height are stored big-endian at bytes 16-23 of its IHDR chunk.
+		const width = (buffer: ArrayBuffer) => new DataView(buffer).getUint32(16);
 		const height = (buffer: ArrayBuffer) => new DataView(buffer).getUint32(20);
 		const capture = async (fullPage: boolean) => {
 			const response = await fetch(`${BASE_URL}/v1/screenshots`, {
@@ -122,6 +123,8 @@ describe("E2E Tests - /v1/screenshots", () => {
 		// Compressed size depends on Chrome's PNG encoder; the captured height does not.
 		expect(height(partial)).toBe(720);
 		expect(height(fullPage)).toBeGreaterThan(height(partial));
+		// A visible scrollbar would take its width off the full page.
+		expect(width(fullPage)).toBe(1280);
 	}, 30000);
 
 	test("should capture clipped region", async () => {
