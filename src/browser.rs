@@ -26,6 +26,7 @@ const CHROMIUM_FLAGS: &[&str] = &[
     "--disable-background-timer-throttling",
     "--disable-renderer-backgrounding",
     "--disable-component-update",
+    "--hide-scrollbars",
     "--mute-audio",
     "--no-first-run",
     "--metrics-recording-only",
