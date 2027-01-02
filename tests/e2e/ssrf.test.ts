@@ -2,11 +2,11 @@ import { beforeAll, describe, expect, test } from "bun:test";
 
 const BASE_URL = process.env.BASE_URL || "http://localhost:3000";
 
-// A public site the first-hop URL check accepts, whose redirect or script
-// then sends the browser somewhere private.
+// A public site the first-hop URL check accepts, whose redirect or page then
+// sends the browser somewhere private.
 const OPEN_REDIRECT = "https://httpbin.dev/redirect-to?url=";
-const RAW_HTML =
-	"https://httpbin.dev/response-headers?Content-Type=text/html&page=";
+const HEADERS =
+	"https://httpbin.dev/response-headers?Content-Type=text/html&Refresh=";
 
 // The browser service itself, reachable on loopback inside its container.
 const LOOPBACK = "http://127.0.0.1:3000/v1/health";
@@ -29,11 +29,10 @@ beforeAll(async () => {
 	}
 });
 
-function scriptPage(target: string): string {
-	// httpbin echoes this into a JSON body served as HTML, and JSON escapes
-	// double quotes, so the script quotes its target with backticks.
-	const html = `<script>location.href = \`${target}\`;</script>`;
-	return `${RAW_HTML}${encodeURIComponent(html)}`;
+function refreshPage(target: string): string {
+	// A Refresh header makes the loaded page navigate itself. httpbin escapes
+	// markup in the body it echoes, so a script there would never run.
+	return `${HEADERS}${encodeURIComponent(`0;url=${target}`)}`;
 }
 
 async function screenshot(url: string): Promise<Response> {
@@ -73,16 +72,16 @@ describe("E2E Tests - screenshots SSRF", () => {
 		);
 	}, 30_000);
 
-	test("blocks a public page whose script navigates to loopback", async () => {
+	test("blocks a public page that navigates itself to loopback", async () => {
 		if (!httpbinUp) return;
-		await expectBlocked(await screenshot(scriptPage(LOOPBACK)));
+		await expectBlocked(await screenshot(refreshPage(LOOPBACK)));
 	}, 30_000);
 
-	test("blocks a public page whose script navigates through an open redirect", async () => {
+	test("blocks a public page that navigates itself through an open redirect", async () => {
 		if (!httpbinUp) return;
 		await expectBlocked(
 			await screenshot(
-				scriptPage(`${OPEN_REDIRECT}${encodeURIComponent(LOOPBACK)}`),
+				refreshPage(`${OPEN_REDIRECT}${encodeURIComponent(LOOPBACK)}`),
 			),
 		);
 	}, 30_000);
